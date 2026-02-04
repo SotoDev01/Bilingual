@@ -63,14 +63,6 @@ export default async function SettingsPage() {
             </button>
         </Card>
 
-        {/* Formulario para cerrar sesión */}
-        <form action={signOut}>
-            {/* Botón de Sign Out */}
-            <Button variant="destructive" className="w-full bg-red-500/10 text-red-500 hover:bg-red-500/20 border border-red-500/20 h-12">
-                <LogOut className="w-4 h-4 mr-2" />
-                Sign Out
-            </Button>
-        </form>
       </div>
     </div>
   )

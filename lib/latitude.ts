@@ -110,16 +110,20 @@ export async function runRoleplayAgent(data: {
   }
 }
 
-// Función para evaluar la conversación y generar feedback
-export async function evaluateConversation(history: Array<{ role: string, content: string }>) {
-  // Obtenemos la API key de Latitude
+// FUNCIÓN 3: EL JUEZ (Evaluar Conversación) - ¡VERSIÓN CORREGIDA!
+export async function evaluateConversation(
+  history: Array<{ role: string, content: string }>, 
+  userLevel: string,
+  scenarioContext: string
+) {
   const apiKey = process.env.LATITUDE_API_KEY;
 
   try {
-    // Convertimos el historial a formato de texto legible
-    const conversationText = history.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n");
+    const transcript = history.map(m => {
+      const actor = m.role === 'user' ? 'Student' : 'Teacher';
+      return `${actor}: ${m.content}`;
+    }).join("\n");
 
-    // Realizamos petición POST al evaluador
     const response = await fetch('https://gateway.latitude.so/api/v3/projects/27196/versions/4a717c47-6900-4b38-ae19-37e279ec1004/documents/run', {
       method: 'POST',
       headers: {
@@ -127,50 +131,85 @@ export async function evaluateConversation(history: Array<{ role: string, conten
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        // Path del generador de evaluación
-        path: "evaluation_generator", 
+        path: "subagents/esl_feedback", 
         stream: false,
-        // Parámetros para la evaluación
         parameters: {
-          conversation_history: conversationText,
-          instruction: "Evaluate this ESL roleplay. Return ONLY valid JSON with: score (0-100), strengths (string), improvements (string), grammar_focus (string)."
+          transcript: transcript,
+          student_level: userLevel,
+          roleplay_context: scenarioContext,
+          evaluation_language: "English"
         }
       })
     });
 
-    // Si hay error, lanzamos excepción
-    if (!response.ok) throw new Error("Error en API Evaluación");
+    if (!response.ok) throw new Error(`Error API Latitude: ${response.statusText}`);
 
-    // Convertimos la respuesta a JSON
     const result = await response.json();
-    // Extraemos el texto de la respuesta
     let evaluationText = result.response?.text || result.text || "";
+    if (result.response?.object?.text) evaluationText = result.response.object.text;
 
-    // Intentamos parsear el JSON de la respuesta
+    let jsonFeedback: any = {};
+
+    // 1. Intentar parsear el JSON
     try {
-        // Buscamos un objeto JSON en el texto
         const jsonMatch = evaluationText.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
-            // Si encontramos JSON, lo parseamos
-            return JSON.parse(jsonMatch[0]);
+            jsonFeedback = JSON.parse(jsonMatch[0]);
         } else {
-            // Si no, intentamos parsear el texto completo como JSON
-            return JSON.parse(evaluationText);
+            jsonFeedback = JSON.parse(evaluationText);
         }
     } catch (e) {
-        // Si la IA no devolvió JSON válido, retornamos valores por defecto
-        console.error("La IA no devolvió JSON válido:", evaluationText);
-        return {
-            score: 75,
-            strengths: "Good effort participating in the conversation.",
-            improvements: "Try to extend your answers more.",
-            grammar_focus: "Review basic sentence structures."
-        };
+        console.warn("⚠️ Fallo al parsear JSON, usando texto crudo.");
+        jsonFeedback = { improvements: evaluationText }; // Fallback
     }
 
+    // 2. NORMALIZACIÓN (Aquí arreglamos el error de React)
+    // Convertimos cualquier objeto anidado a string para que no rompa la UI
+    
+    const cleanField = (field: any, fallback: string) => {
+        if (!field) return fallback;
+        if (typeof field === 'string') return field;
+        if (typeof field === 'object') {
+            // Si es el objeto raro {general_dominance...}, lo convertimos a texto legible
+            if (field.general_dominance) return `${field.general_dominance}. Skills: ${field.mastered_skills || ''}`;
+            // Si es array, lo unimos
+            if (Array.isArray(field)) return field.join(", ");
+            // Cualquier otro objeto, lo hacemos string
+            return JSON.stringify(field);
+        }
+        return fallback;
+    };
+
+    // Mapeamos los campos del nuevo agente a los campos que tu UI espera
+    return {
+        score: typeof jsonFeedback.score === 'number' ? jsonFeedback.score : 75,
+        
+        // El nuevo agente puede usar 'strengths' o 'mastered_skills'
+        strengths: cleanField(
+            jsonFeedback.strengths || jsonFeedback.mastered_skills, 
+            "Good effort completing the scenario."
+        ),
+
+        // El nuevo agente puede usar 'improvements' o 'general_dominance' (o 'areas_for_improvement')
+        improvements: cleanField(
+            jsonFeedback.improvements || jsonFeedback.areas_for_improvement || jsonFeedback.general_dominance, 
+            "Try to practice more vocabulary related to this topic."
+        ),
+
+        grammar_focus: cleanField(
+            jsonFeedback.grammar_focus || jsonFeedback.grammar_correction, 
+            "Review basic sentence structures."
+        )
+    };
+
   } catch (error) {
-    // Si hay error, lo registramos y retornamos null
-    console.error("Fallo Evaluador:", error);
-    return null;
+    console.error("❌ Fallo Evaluador:", error);
+    // Fallback final por si explota todo
+    return {
+        score: 70,
+        strengths: "Participation recorded.",
+        improvements: "System could not generate detailed feedback at this time.",
+        grammar_focus: "General Practice"
+    };
   }
 }

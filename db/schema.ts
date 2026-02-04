@@ -1,7 +1,7 @@
 // Importamos funciones de Drizzle ORM para PostgreSQL
-import { pgTable, uuid, text, jsonb, boolean, timestamp } from "drizzle-orm/pg-core";
-import { integer } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, jsonb, boolean, timestamp, integer } from "drizzle-orm/pg-core";
 import { json } from "drizzle-orm/pg-core";
+
 
 // Tabla de perfiles de usuarios
 export const profiles = pgTable("profiles", {
@@ -16,6 +16,9 @@ export const profiles = pgTable("profiles", {
   // Bandera que indica si el usuario completó el onboarding
   onboarding_completed: boolean("onboarding_completed").default(false),
   // Fecha de creación del perfil (automáticamente asignada)
+  xp: integer("xp").default(0),             // Experiencia total
+  streak: integer("streak").default(0),     // Racha de días seguidos
+  last_active_date: timestamp("last_active_date"), // Para calcular si rompiste la racha
   created_at: timestamp("created_at").defaultNow(),
 });
 

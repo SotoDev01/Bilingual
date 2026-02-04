@@ -67,25 +67,29 @@ export default function ChatInterface({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
-  // Función para enviar un mensaje
-  const handleSend = async (text = input) => {
-    // Validar que el mensaje no esté vacío y no se esté cargando
-    if (!text.trim() || isLoading) return
+ // 1. Añade un estado nuevo al principio del componente:
+const [error, setError] = useState("");
 
-    // Crear objeto del mensaje del usuario
+// 2. Reemplaza la función handleSend por esta:
+const handleSend = async (text = input) => {
+    if (!text.trim() || isLoading) return
+    setError(""); // Limpiar errores
+
     const userMsg = { id: Date.now().toString(), role: 'user', content: text }
-    // Agregar mensaje a la lista
     setMessages(prev => [...prev, userMsg])
-    // Limpiar input
     setInput('')
-    // Activar carga
     setIsLoading(true)
 
-    // Enviar mensaje al servidor
-    await sendMessage(sessionId, userMsg.content)
-    // Refrescar la página para obtener la respuesta de la IA
-    router.refresh()
-  }
+    try {
+        await sendMessage(sessionId, userMsg.content)
+        router.refresh()
+    } catch (err) {
+        console.error(err);
+        setError("Failed to send message. Please check your connection.");
+        setIsLoading(false); // Quitar estado de carga
+        // Opcional: Podrías eliminar el mensaje optimista aquí si quisieras ser muy estricto
+    }
+}
 
   // Función para finalizar la sesión de chat
   const handleFinish = async () => {
@@ -126,6 +130,12 @@ export default function ChatInterface({
             {isAnalyzing ? 'Analyzing...' : 'FINISH'}
         </Button>
       </header>
+
+      {error && (
+          <div className="bg-red-500/90 text-white text-xs text-center py-2 px-4 animate-in slide-in-from-top-1 absolute w-full z-10 top-[73px]">
+              {error}
+          </div>
+      )}
 
       {/* Área principal de mensajes */}
       <main className="flex-1 overflow-y-auto p-4 space-y-6 pb-40">
